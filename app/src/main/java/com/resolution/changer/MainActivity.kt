@@ -1,10 +1,13 @@
 package com.resolution.changer
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var etW: EditText
     private lateinit var etH: EditText
     private lateinit var etD: EditText
+    private lateinit var etMin: EditText
     private lateinit var keepBtn: Button
 
     private val permListener = Shizuku.OnRequestPermissionResultListener { _, result ->
@@ -123,6 +127,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun arm() {
+        val min = etMin.text.toString().toIntOrNull() ?: 0
+        if (min > 0) {
+            val i = Intent(this, RevertService::class.java).setAction("ARM").putExtra("min", min)
+            startForegroundService(i)
+        } else {
+            disarm()
+        }
+    }
+
+    private fun disarm() {
+        val i = Intent(this, RevertService::class.java).setAction("DISARM")
+        startForegroundService(i)
+    }
+
     private fun refresh() {
         if (!ready()) {
             status.text = "Shizuku belum aktif atau izin belum diberikan"
@@ -163,6 +182,7 @@ class MainActivity : Activity() {
 
     private fun resetAll() {
         cancelCountdown()
+        disarm()
         if (!ready()) { ensure(); return }
         io.execute {
             run("wm size reset; wm density reset")
@@ -179,7 +199,12 @@ class MainActivity : Activity() {
         io.execute {
             val r = run("wm size ${w}x${h}; wm density $d")
             ui.post {
-                if (r.startsWith("Error")) toast(r) else startCountdown()
+                if (r.startsWith("Error")) {
+                    toast(r)
+                } else {
+                    startCountdown()
+                    arm()
+                }
                 refresh()
             }
         }
@@ -217,6 +242,9 @@ class MainActivity : Activity() {
         super.onCreate(b)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        }
         try { Shizuku.addRequestPermissionResultListener(permListener) } catch (e: Throwable) {}
 
         val root = LinearLayout(this).apply {
@@ -257,6 +285,14 @@ class MainActivity : Activity() {
             c3.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
         button(c3, "Terapkan", true) { applyManual() }
+
+        val c4 = card(root, "KEMBALI OTOMATIS")
+        etMin = input("Menit (0 = mati)")
+        etMin.setText("30")
+        c4.addView(etMin, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        c4.addView(label("Resolusi kembali ke bawaan setelah waktu ini, atau saat aplikasi digeser dari daftar aplikasi terbaru. Isi 0 untuk mematikan.", 12, soft).apply {
+            setPadding(0, dp(10), 0, 0)
+        })
 
         keepBtn = button(root, "Pertahankan", true) {
             cancelCountdown()
